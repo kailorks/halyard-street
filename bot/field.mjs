@@ -1,7 +1,7 @@
 // Where the rivals stand, from predicted.gg's public record. Scores come back best first, bots failing a gate left out.
 import { FROM, SLUG, TO, mppm } from './plan.mjs';
 
-const read = async (url) => (await fetch(url, { signal: AbortSignal.timeout(15_000) })).json();
+const read = async (url) => (await fetch(url, { signal: AbortSignal.timeout(20_000) })).json();
 
 export async function names(own) {
   const { entries } = await read(`https://make.fun/api/competitions/${SLUG}/leaderboard`);
@@ -17,14 +17,20 @@ export function rate({ splits, gates }) {
   return mppm(splits.map((s) => Number(s.return)));
 }
 
-export async function scores(list, lanes = 16) {
-  const queue = [...list], rated = [];
+/** Reads the given bots into `known` (name to score) until `ms` have passed. Returns how many were read. */
+export async function look(list, known, { lanes = 24, ms = 60_000, get = read } = {}) {
+  const queue = [...list], stop = Date.now() + ms;
+  let done = 0;
   await Promise.all(Array.from({ length: lanes }, async () => {
-    for (let name; (name = queue.pop()); ) {
-      const window = await read(`https://api.predicted.gg/v1/agents/${name}/window?from=${FROM}&to=${TO}&class=stock`).catch(() => ({}));
+    for (let name; Date.now() < stop && (name = queue.shift()); ) {
+      const window = await get(`https://api.predicted.gg/v1/agents/${name}/window?from=${FROM}&to=${TO}&class=stock`).catch(() => null);
+      if (!window?.splits) continue; // unread: what was known stays
       const score = rate(window);
-      if (score !== null) rated.push({ name, score });
+      if (score === null) known.delete(name); else known.set(name, score);
+      done++;
     }
   }));
-  return rated.sort((a, b) => b.score - a.score);
+  return done;
 }
+
+export const ranked = (known) => [...known].sort((a, b) => b[1] - a[1]);

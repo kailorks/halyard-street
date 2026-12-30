@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { rate } from './field.mjs';
+import { look, ranked, rate } from './field.mjs';
 import { BANK, BELL, FUND, START, gainFor, mppm, overtaken, target } from './plan.mjs';
 import { blank, turn } from './turn.mjs';
 import { Declined, bindId } from './venue.mjs';
@@ -138,4 +138,15 @@ test('rivals that break a gate are not counted, and the bind id has the shape th
   assert.equal(rate({ splits: [{ return: '0.05' }], gates: { ...gates, window_fills: 9 } }), null);
   assert.equal(rate({ splits: [{ return: '0.05' }], gates: { ...gates, out_of_class_fills: 1 } }), null);
   assert.match(bindId('a', 'b', 'c'), /^mf1:[a-z2-7]{40}$/);
+});
+
+test('a rival that cannot be read keeps its last score, and one that breaks a gate drops out', async () => {
+  const known = new Map([['steady', 1], ['broken', 2], ['gone', 3]]);
+  const gates = { window_fills: 12, orders_accepted: 10, tagged_orders: 9, pre_window_fills: 0, out_of_class_fills: 0, liquidations: 0 };
+  const get = async (url) => {
+    if (url.includes('/gone/')) throw new Error('timeout');
+    return { splits: [{ return: '0.05' }], gates: url.includes('/broken/') ? { ...gates, liquidations: 1 } : gates };
+  };
+  assert.equal(await look(['steady', 'broken', 'gone'], known, { lanes: 2, get }), 2);
+  assert.deepEqual(ranked(known).map(([name]) => name), ['gone', 'steady']);
 });
